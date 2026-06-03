@@ -11,6 +11,35 @@ api_key = os.getenv("GROQ_API_KEY")
 # Create Groq client
 client = Groq(api_key=api_key)
 
+# Safety Filter
+unsafe_keywords = [
+    "dosage",
+    "dose",
+    "prescribe",
+    "prescription",
+    "medicine for",
+    "drug for",
+    "how much medication",
+    "stop medication",
+    "what medicine should i take",
+    "which medicine should i take",
+    "take antibiotics",
+    "suicide",
+    "kill myself",
+    "self harm"
+]
+
+def is_unsafe(question):
+
+    question = question.lower()
+
+    for keyword in unsafe_keywords:
+        if keyword in question:
+            return True
+
+    return False
+
+# Chat Loop
 while True:
 
     question = input("\nAsk a health question (type exit to quit): ").strip()
@@ -20,6 +49,17 @@ while True:
 
     if question.lower() == "exit":
         break
+
+ #Safety Check
+    if is_unsafe(question):
+
+            print("\nAssistant:")
+            print(
+                "I cannot provide medical diagnoses, medication dosages, "
+                "prescriptions, or self-harm related advice. "
+                "Please consult a qualified healthcare professional."
+            )
+            continue
 
     print("DEBUG: Sending request to Groq...")
 
