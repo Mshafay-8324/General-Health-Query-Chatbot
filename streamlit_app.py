@@ -1,59 +1,148 @@
 import streamlit as st
-from app import is_unsafe, get_health_response
+from app import get_health_response
 
-# Page settings
+# --------------------------------------------------
+# Page Configuration
+# --------------------------------------------------
+
 st.set_page_config(
     page_title="General Health Query Chatbot",
-    page_icon="🩺",
+    page_icon="🏥",
     layout="centered"
 )
 
+# --------------------------------------------------
+# Custom Styling
+# --------------------------------------------------
+
+st.markdown("""
+<style>
+
+.main {
+    padding-top: 1rem;
+}
+
+.chat-container {
+    background-color: #2e2f2e;
+    padding: 20px;
+    border-radius: 12px;
+}
+
+.user-box {
+    background-color: #3e3f3e;
+    padding: 12px;
+    border-radius: 10px;
+    margin-bottom: 10px;
+}
+
+.assistant-box {
+    background-color: #1e1e1e;
+    padding: 12px;
+    border-radius: 10px;
+    margin-bottom: 20px;
+}
+
+.stButton button {
+    width: 100%;
+}
+
+</style>
+""", unsafe_allow_html=True)
+
+# --------------------------------------------------
 # Header
-st.title("General Health Query Chatbot")
+# --------------------------------------------------
 
-st.write(
-    "Ask general health-related questions and receive educational information."
-)
+st.title("🏥 General Health Query Chatbot")
 
-# User Input
+st.markdown("""
+Ask general health-related questions and receive
+AI-generated educational information.
+
+⚠️ This chatbot does **not** provide medical diagnosis,
+prescriptions, or dosage recommendations.
+""")
+
+st.divider()
+
+# --------------------------------------------------
+# Session State
+# --------------------------------------------------
+
+if "messages" not in st.session_state:
+    st.session_state.messages = []
+
+# --------------------------------------------------
+# Input Area
+# --------------------------------------------------
+
 question = st.text_input(
-    "Enter your health question:"
+    "Enter your health question:",
+    placeholder="Example: What causes a sore throat?"
 )
 
-# Ask Button
-if st.button("Ask"):
+col1, col2 = st.columns([3, 1])
 
-    if not question.strip():
-        st.warning("Please enter a question.")
+with col1:
+    ask_button = st.button("Ask")
 
-    elif is_unsafe(question):
-        st.error(
-            "I cannot provide medical diagnoses, medication dosages, "
-            "prescriptions, or self-harm related advice. "
-            "Please consult a qualified healthcare professional."
+with col2:
+    clear_button = st.button("Clear")
+
+# --------------------------------------------------
+# Clear Chat
+# --------------------------------------------------
+
+if clear_button:
+    st.session_state.messages = []
+    st.rerun()
+
+# --------------------------------------------------
+# Generate Response
+# --------------------------------------------------
+
+if ask_button and question:
+
+    with st.spinner("Thinking..."):
+
+        response = get_health_response(question)
+
+        st.session_state.messages.append(
+            {"user": question, "assistant": response}
         )
 
-    else:
+# --------------------------------------------------
+# Chat History
+# --------------------------------------------------
 
-        with st.spinner("Generating response..."):
+for chat in reversed(st.session_state.messages):
 
-            try:
+    st.markdown(
+        f"""
+        <div class="user-box">
+        <strong>👤 You:</strong><br>
+        {chat['user']}
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
 
-                answer = get_health_response(question)
+    st.markdown(
+        f"""
+        <div class="assistant-box">
+        <strong>🤖 Assistant:</strong><br>
+        {chat['assistant']}
+        </div>
+        """,
+        unsafe_allow_html=True
+    )
 
-                st.subheader("Assistant")
+# --------------------------------------------------
+# Footer
+# --------------------------------------------------
 
-                st.write(answer)
-
-            except Exception as e:
-
-                st.error(f"Error: {e}")
-
-# Disclaimer
-st.markdown("---")
+st.divider()
 
 st.caption(
-    "Disclaimer: This chatbot provides general educational "
-    "information only and is not a substitute for professional "
-    "medical advice, diagnosis, or treatment."
+    "Educational purposes only. Consult a qualified healthcare professional for medical concerns."
 )
