@@ -39,30 +39,7 @@ def is_unsafe(question):
 
     return False
 
-# Chat Loop
-while True:
-
-    question = input("\nAsk a health question (type exit to quit): ").strip()
-
-    if not question:
-        continue
-
-    if question.lower() == "exit":
-        break
-
- #Safety Check
-    if is_unsafe(question):
-
-            print("\nAssistant:")
-            print(
-                "I cannot provide medical diagnoses, medication dosages, "
-                "prescriptions, or self-harm related advice. "
-                "Please consult a qualified healthcare professional."
-            )
-            continue
-
-    print("DEBUG: Sending request to Groq...")
-
+def get_health_response(question):
     response = client.chat.completions.create(
         model="llama-3.1-8b-instant",
         messages=[
@@ -89,12 +66,43 @@ while True:
         ]
     )
 
-    print("DEBUG: Response received")
-
     answer = response.choices[0].message.content.strip()
+    
+    return answer
 
-    print("\n" + "="*60)
-    print("Assistant:")
-    print("="*60)
-    print(answer)
-    print("="*60)
+# Terminal chatbot
+if __name__ == "__main__":
+    while True:
+
+        question = input("\nAsk a health question (type exit to quit): ").strip()
+
+        if not question:
+            continue
+
+        if question.lower() == "exit":
+            break
+
+    # Safety Check
+        if is_unsafe(question):
+
+                print("\nAssistant:")
+                print(
+                    "I cannot provide medical diagnoses, medication dosages, "
+                    "prescriptions, or self-harm related advice. "
+                    "Please consult a qualified healthcare professional."
+                )
+
+                continue
+
+        print("DEBUG: Sending request to Groq...")
+
+        answer = get_health_response(question)
+
+        print("DEBUG: Response received")
+
+   
+        print("\n" + "="*60)
+        print("Assistant:")
+        print("="*60)
+        print(answer)
+        print("="*60)
