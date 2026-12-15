@@ -58,40 +58,83 @@ def is_unsafe(question):
 
     return any(pattern.search(question) for pattern in UNSAFE_PATTERNS)
 
-def get_health_response(question):
+MODEL_NAME = "openai/gpt-oss-20b"
+MAX_HISTORY_MESSAGES = 10
+
+SYSTEM_PROMPT = """
+You are a helpful medical assistant.
+
+Answer general health questions in a friendly,
+simple, and easy-to-understand manner.
+
+Do not diagnose diseases.
+Do not prescribe, recommend, or name specific medications, drugs, pills, or over-the-counter medicines.
+If asked what medication or pill to take, refuse to suggest any drug names and advise consulting a doctor or pharmacist.
+Do not recommend dosages.
+
+Always remind users to consult a healthcare
+professional for medical concerns.
+""".strip()
+
+
+def build_messages(question, history=None):
+    """Assemble system prompt, bounded prior conversation turns, and current question."""
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    if history:
+        recent = [
+            {"role": msg["role"], "content": msg["content"]}
+            for msg in history[-MAX_HISTORY_MESSAGES:]
+            if msg.get("role") in ("user", "assistant") and msg.get("content")
+        ]
+        messages.extend(recent)
+    messages.append({"role": "user", "content": question})
+    return messages
+
+
+def get_health_response(question, history=None):
+    """Return a complete health response, enforcing the safety filter first."""
     if is_unsafe(question):
         return SAFETY_REFUSAL_MESSAGE
 
     response = client.chat.completions.create(
-        model="openai/gpt-oss-20b",
-        messages=[
-            {
-                "role": "system",
-                "content": """
-                You are a helpful medical assistant.
-
-                Answer general health questions in a friendly,
-                simple, and easy-to-understand manner.
-
-                Do not diagnose diseases.
-                Do not prescribe, recommend, or name specific medications, drugs, pills, or over-the-counter medicines.
-                If asked what medication or pill to take, refuse to suggest any drug names and advise consulting a doctor or pharmacist.
-                Do not recommend dosages.
-
-                Always remind users to consult a healthcare
-                professional for medical concerns.
-                """
-            },
-            {
-                "role": "user",
-                "content": question
-            }
-        ]
+        model=MODEL_NAME,
+        messages=build_messages(question, history),
     )
 
-    answer = response.choices[0].message.content.strip()
-    
-    return answer
+    return response.choices[0].message.content.strip()
+
+
+def stream_health_response(question, history=None, usage_out=None):
+    """Yield response text chunks from Groq, or yield the safety refusal if blocked.
+
+    If ``usage_out`` dict is provided, it is populated with token/timing stats
+    from the final stream chunk when available.
+    """
+    if is_unsafe(question):
+        yield SAFETY_REFUSAL_MESSAGE
+        return
+
+    stream = client.chat.completions.create(
+        model=MODEL_NAME,
+        messages=build_messages(question, history),
+        stream=True,
+    )
+    for chunk in stream:
+        usage = getattr(chunk, "usage", None) or (
+            chunk.x_groq.usage if getattr(chunk, "x_groq", None) else None
+        )
+        if usage is not None and usage_out is not None:
+            usage_out.update(
+                {
+                    "prompt_tokens": usage.prompt_tokens,
+                    "completion_tokens": usage.completion_tokens,
+                    "total_tokens": usage.total_tokens,
+                    "total_time": usage.total_time,
+                }
+            )
+        delta = chunk.choices[0].delta.content if chunk.choices else None
+        if delta:
+            yield delta
 
 # Terminal chatbot
 if __name__ == "__main__":
