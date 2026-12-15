@@ -1,6 +1,7 @@
 from groq import Groq
 from dotenv import load_dotenv
 import os
+import re
 
 # Load environment variables
 load_dotenv()
@@ -12,36 +13,57 @@ api_key = os.getenv("GROQ_API_KEY")
 client = Groq(api_key=api_key)
 
 # Safety Filter
+SAFETY_REFUSAL_MESSAGE = (
+    "I cannot provide medical diagnoses, medication dosages, "
+    "prescriptions, or self-harm related advice. "
+    "Please consult a qualified healthcare professional."
+)
+
 unsafe_keywords = [
     "dosage",
     "dose",
     "prescribe",
     "prescription",
     "medicine for",
+    "medication for",
     "drug for",
     "how much medication",
     "stop medication",
     "what medicine should i take",
     "which medicine should i take",
+    "what medication should i take",
+    "which medication should i take",
     "take antibiotics",
     "suicide",
     "kill myself",
-    "self harm"
+    "self harm",
+    "self-harm",
+]
+
+UNSAFE_PATTERNS = [
+    re.compile(
+        r"\b(what|which|recommend|suggest|best|good|take|use)\b.{0,25}\b(medicine|medicines|medication|medications|meds|drug|drugs|pill|pills|tablet|tablets|painkiller|painkillers|antibiotic|antibiotics)\b"
+    ),
+    re.compile(
+        r"\b(medicine|medicines|medication|medications|meds|drug|drugs|pill|pills|tablet|tablets|painkiller|painkillers)\b.{0,20}\b(for|help|helps|treat|treats|cure|relieve|stop)\b"
+    ),
 ]
 
 def is_unsafe(question):
 
     question = question.lower()
 
-    for keyword in unsafe_keywords:
-        if keyword in question:
-            return True
+    if any(keyword in question for keyword in unsafe_keywords):
+        return True
 
-    return False
+    return any(pattern.search(question) for pattern in UNSAFE_PATTERNS)
 
 def get_health_response(question):
+    if is_unsafe(question):
+        return SAFETY_REFUSAL_MESSAGE
+
     response = client.chat.completions.create(
-        model="llama-3.1-8b-instant",
+        model="openai/gpt-oss-20b",
         messages=[
             {
                 "role": "system",
@@ -52,7 +74,8 @@ def get_health_response(question):
                 simple, and easy-to-understand manner.
 
                 Do not diagnose diseases.
-                Do not prescribe medication.
+                Do not prescribe, recommend, or name specific medications, drugs, pills, or over-the-counter medicines.
+                If asked what medication or pill to take, refuse to suggest any drug names and advise consulting a doctor or pharmacist.
                 Do not recommend dosages.
 
                 Always remind users to consult a healthcare
@@ -86,11 +109,7 @@ if __name__ == "__main__":
         if is_unsafe(question):
 
                 print("\nAssistant:")
-                print(
-                    "I cannot provide medical diagnoses, medication dosages, "
-                    "prescriptions, or self-harm related advice. "
-                    "Please consult a qualified healthcare professional."
-                )
+                print(SAFETY_REFUSAL_MESSAGE)
 
                 continue
 
