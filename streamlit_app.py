@@ -3,7 +3,9 @@ import pandas as pd
 import streamlit as st
 from app import (
     MODEL_NAME,
+    OFF_TOPIC_MESSAGE,
     SAFETY_REFUSAL_MESSAGE,
+    is_health_topic,
     is_unsafe,
     stream_health_response,
 )
@@ -20,6 +22,7 @@ def init_usage_state():
     return {
         "requests": 0,
         "blocked": 0,
+        "off_topic": 0,
         "prompt_tokens": 0,
         "completion_tokens": 0,
         "total_tokens": 0,
@@ -34,8 +37,10 @@ def record_usage(query, status, prompt_tokens=0, completion_tokens=0, total_toke
     usage = st.session_state.usage
     if status == "Blocked":
         usage["blocked"] += 1
-    elif status == "Answered":
+    elif status in ("Answered", "Off-Topic"):
         usage["requests"] += 1
+        if status == "Off-Topic":
+            usage["off_topic"] += 1
         usage["prompt_tokens"] += prompt_tokens
         usage["completion_tokens"] += completion_tokens
         usage["total_tokens"] += total_tokens
@@ -64,13 +69,14 @@ def render_usage_monitor(sidebar_slot):
     with sidebar_slot.expander("📊 Usage Monitor", expanded=False):
         row1_col1, row1_col2 = st.columns(2)
         row1_col1.metric("API Requests", usage["requests"])
-        row1_col2.metric("Safety Blocked", usage["blocked"])
+        row1_col2.metric("Filtered", usage["blocked"] + usage["off_topic"])
 
         row2_col1, row2_col2 = st.columns(2)
         row2_col1.metric("Total Tokens", f"{usage['total_tokens']:,}")
         row2_col2.metric("Last Latency", last_latency)
 
         st.caption(
+            f"Safety Blocked: {usage['blocked']} · Off-Topic: {usage['off_topic']}  \n"
             f"Prompt: {usage['prompt_tokens']:,} · "
             f"Completion: {usage['completion_tokens']:,}"
         )
@@ -172,6 +178,8 @@ for message in st.session_state.messages:
     with st.chat_message(message["role"]):
         if message.get("blocked"):
             st.warning(message["content"])
+        elif message.get("off_topic"):
+            st.info(message["content"])
         else:
             st.markdown(message["content"])
 
@@ -181,7 +189,9 @@ for message in st.session_state.messages:
 
 if prompt:
     history = [
-        msg for msg in st.session_state.messages if not msg.get("blocked")
+        msg
+        for msg in st.session_state.messages
+        if not msg.get("blocked") and not msg.get("off_topic")
     ]
 
     st.session_state.messages.append({"role": "user", "content": prompt})
@@ -203,25 +213,51 @@ if prompt:
             turn_usage = {}
             start_time = time.perf_counter()
             try:
-                response_text = st.write_stream(
-                    stream_health_response(
-                        prompt, history=history, usage_out=turn_usage
+                if not is_health_topic(
+                    prompt, history=history, usage_out=turn_usage
+                ):
+                    elapsed = turn_usage.get("total_time") or (
+                        time.perf_counter() - start_time
                     )
-                )
-                elapsed = turn_usage.get("total_time") or (
-                    time.perf_counter() - start_time
-                )
-                st.session_state.messages.append(
-                    {"role": "assistant", "content": response_text}
-                )
-                record_usage(
-                    prompt,
-                    status="Answered",
-                    prompt_tokens=turn_usage.get("prompt_tokens", 0),
-                    completion_tokens=turn_usage.get("completion_tokens", 0),
-                    total_tokens=turn_usage.get("total_tokens", 0),
-                    elapsed=elapsed,
-                )
+                    st.info(OFF_TOPIC_MESSAGE)
+                    st.session_state.messages.append(
+                        {
+                            "role": "assistant",
+                            "content": OFF_TOPIC_MESSAGE,
+                            "off_topic": True,
+                        }
+                    )
+                    record_usage(
+                        prompt,
+                        status="Off-Topic",
+                        prompt_tokens=turn_usage.get("prompt_tokens", 0),
+                        completion_tokens=turn_usage.get("completion_tokens", 0),
+                        total_tokens=turn_usage.get("total_tokens", 0),
+                        elapsed=elapsed,
+                    )
+                else:
+                    response_text = st.write_stream(
+                        stream_health_response(
+                            prompt,
+                            history=history,
+                            usage_out=turn_usage,
+                            skip_topic_check=True,
+                        )
+                    )
+                    elapsed = turn_usage.get("total_time") or (
+                        time.perf_counter() - start_time
+                    )
+                    st.session_state.messages.append(
+                        {"role": "assistant", "content": response_text}
+                    )
+                    record_usage(
+                        prompt,
+                        status="Answered",
+                        prompt_tokens=turn_usage.get("prompt_tokens", 0),
+                        completion_tokens=turn_usage.get("completion_tokens", 0),
+                        total_tokens=turn_usage.get("total_tokens", 0),
+                        elapsed=elapsed,
+                    )
             except Exception as exc:
                 record_usage(
                     prompt,
